@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -57,6 +56,11 @@ export default function ReadingHistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalReadings, setTotalReadings] = useState(0);
+
   const [selectedReading, setSelectedReading] =
     useState<Reading | null>(null);
 
@@ -69,13 +73,33 @@ export default function ReadingHistoryPage() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  // Fetch readings from backend
-  const loadReadings = async () => {
+  // Fetch readings with pagination
+  const loadReadings = async (pageNumber = 1) => {
     try {
+      setLoading(true);
       setError("");
 
-      const data = await apiRequest("/api/readings");
+      let requestedPage = Math.max(1, pageNumber);
+
+      let data = await apiRequest(
+        `/api/readings?page=${requestedPage}`
+      );
+
+      // If the requested page no longer exists,
+      // load the last available page.
+      if (data.totalPages > 0 && requestedPage > data.totalPages) {
+        requestedPage = data.totalPages;
+
+        data = await apiRequest(
+          `/api/readings?page=${requestedPage}`
+        );
+      }
+
       setReadings(data.readings || []);
+      setCurrentPage(data.totalPages === 0 ? 1 : data.currentPage);
+      setTotalPages(Math.max(1, data.totalPages || 1));
+      setTotalReadings(data.count || 0);
+
     } catch (err) {
       setError(
         err instanceof Error
@@ -144,7 +168,9 @@ export default function ReadingHistoryPage() {
       });
 
       setEditingReading(null);
-      await loadReadings();
+
+      await loadReadings(currentPage);
+
     } catch (err) {
       setFormError(
         err instanceof Error
@@ -171,7 +197,8 @@ export default function ReadingHistoryPage() {
         method: "DELETE",
       });
 
-      await loadReadings();
+      await loadReadings(currentPage);
+
     } catch (err) {
       setError(
         err instanceof Error
@@ -183,6 +210,7 @@ export default function ReadingHistoryPage() {
 
   return (
     <div className="space-y-6">
+
       {/* Page heading */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -212,8 +240,10 @@ export default function ReadingHistoryPage() {
 
       {/* Reading history table */}
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+
         <div className="overflow-x-auto">
           <table className="w-full min-w-[750px]">
+
             <thead className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
               <tr>
                 <th className="px-6 py-4 text-left text-sm font-medium text-gray-600 dark:text-gray-300">
@@ -235,21 +265,29 @@ export default function ReadingHistoryPage() {
             </thead>
 
             <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
+
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-sm text-gray-500">
+                  <td
+                    colSpan={4}
+                    className="px-6 py-10 text-center text-sm text-gray-500"
+                  >
                     Loading readings...
                   </td>
                 </tr>
               ) : readings.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-6 py-10 text-center text-sm text-gray-500">
+                  <td
+                    colSpan={4}
+                    className="px-6 py-10 text-center text-sm text-gray-500"
+                  >
                     No glucose readings found. Add your first reading!
                   </td>
                 </tr>
               ) : (
                 readings.map((reading) => (
                   <tr key={reading.id}>
+
                     <td className="px-6 py-4 text-sm text-gray-700 dark:text-gray-300">
                       {getDateValue(reading.reading_date)}
                     </td>
@@ -262,9 +300,11 @@ export default function ReadingHistoryPage() {
                       {reading.glucose_value} mg/dL
                     </td>
 
-                    {/* Font Awesome action icons */}
+                    {/* Action buttons */}
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-5">
+
+                        {/* View */}
                         <button
                           type="button"
                           onClick={() => handleView(reading)}
@@ -272,9 +312,13 @@ export default function ReadingHistoryPage() {
                           aria-label="View reading"
                           className="text-gray-500 transition-colors hover:text-gray-800 dark:hover:text-white"
                         >
-                          <FontAwesomeIcon icon={faEye} className="text-lg" />
+                          <FontAwesomeIcon
+                            icon={faEye}
+                            className="text-lg"
+                          />
                         </button>
 
+                        {/* Edit */}
                         <button
                           type="button"
                           onClick={() => handleEdit(reading)}
@@ -282,9 +326,13 @@ export default function ReadingHistoryPage() {
                           aria-label="Edit reading"
                           className="text-blue-500 transition-colors hover:text-blue-700"
                         >
-                          <FontAwesomeIcon icon={faPenToSquare} className="text-lg" />
+                          <FontAwesomeIcon
+                            icon={faPenToSquare}
+                            className="text-lg"
+                          />
                         </button>
 
+                        {/* Delete */}
                         <button
                           type="button"
                           onClick={() => handleDelete(reading)}
@@ -292,22 +340,69 @@ export default function ReadingHistoryPage() {
                           aria-label="Delete reading"
                           className="text-red-500 transition-colors hover:text-red-700"
                         >
-                          <FontAwesomeIcon icon={faTrash} className="text-lg" />
+                          <FontAwesomeIcon
+                            icon={faTrash}
+                            className="text-lg"
+                          />
                         </button>
+
                       </div>
                     </td>
                   </tr>
                 ))
               )}
+
             </tbody>
           </table>
         </div>
       </div>
 
+      {/* Pagination controls */}
+      {!loading && totalReadings > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white px-6 py-4 dark:border-gray-800 dark:bg-white/[0.03]">
+
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Showing {readings.length} readings on page{" "}
+            {currentPage} of {totalPages}
+            {" "}({totalReadings} total readings)
+          </p>
+
+          <div className="flex items-center gap-3">
+
+            {/* Previous button */}
+            <button
+              type="button"
+              onClick={() => loadReadings(currentPage - 1)}
+              disabled={loading || currentPage <= 1}
+              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              Previous
+            </button>
+
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {currentPage} / {totalPages}
+            </span>
+
+            {/* Next button */}
+            <button
+              type="button"
+              onClick={() => loadReadings(currentPage + 1)}
+              disabled={loading || currentPage >= totalPages}
+              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              Next
+            </button>
+
+          </div>
+        </div>
+      )}
+
       {/* View reading popup */}
       {selectedReading && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/50 p-4">
+
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900">
+
             <div className="mb-6 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-800 dark:text-white">
                 Reading Details
@@ -319,31 +414,45 @@ export default function ReadingHistoryPage() {
                 className="text-gray-500 hover:text-gray-800 dark:hover:text-white"
                 aria-label="Close"
               >
-                <FontAwesomeIcon icon={faXmark} className="text-xl" />
+                <FontAwesomeIcon
+                  icon={faXmark}
+                  className="text-xl"
+                />
               </button>
             </div>
 
             <div className="space-y-4">
+
               <div>
-                <p className="text-sm text-gray-500">Reading Date</p>
+                <p className="text-sm text-gray-500">
+                  Reading Date
+                </p>
+
                 <p className="mt-1 font-medium text-gray-800 dark:text-white">
                   {getDateValue(selectedReading.reading_date)}
                 </p>
               </div>
 
               <div>
-                <p className="text-sm text-gray-500">Time Slot</p>
+                <p className="text-sm text-gray-500">
+                  Time Slot
+                </p>
+
                 <p className="mt-1 font-medium text-gray-800 dark:text-white">
                   {getSlotLabel(selectedReading.time_slot)}
                 </p>
               </div>
 
               <div>
-                <p className="text-sm text-gray-500">Glucose Value</p>
+                <p className="text-sm text-gray-500">
+                  Glucose Value
+                </p>
+
                 <p className="mt-1 text-2xl font-semibold text-gray-800 dark:text-white">
                   {selectedReading.glucose_value} mg/dL
                 </p>
               </div>
+
             </div>
 
             <div className="mt-6 flex justify-end">
@@ -355,6 +464,7 @@ export default function ReadingHistoryPage() {
                 Close
               </button>
             </div>
+
           </div>
         </div>
       )}
@@ -362,7 +472,9 @@ export default function ReadingHistoryPage() {
       {/* Edit reading popup */}
       {editingReading && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/50 p-4">
+
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900">
+
             <div className="mb-6 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-gray-800 dark:text-white">
                 Edit Glucose Reading
@@ -374,11 +486,15 @@ export default function ReadingHistoryPage() {
                 className="text-gray-500 hover:text-gray-800 dark:hover:text-white"
                 aria-label="Close"
               >
-                <FontAwesomeIcon icon={faXmark} className="text-xl" />
+                <FontAwesomeIcon
+                  icon={faXmark}
+                  className="text-xl"
+                />
               </button>
             </div>
 
             <form onSubmit={handleUpdate} className="space-y-5">
+
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                   Reading Date
@@ -438,6 +554,7 @@ export default function ReadingHistoryPage() {
               )}
 
               <div className="flex justify-end gap-3 pt-2">
+
                 <button
                   type="button"
                   onClick={() => setEditingReading(null)}
@@ -453,11 +570,13 @@ export default function ReadingHistoryPage() {
                 >
                   {saving ? "Updating..." : "Save Changes"}
                 </button>
+
               </div>
             </form>
           </div>
         </div>
       )}
+
     </div>
   );
 }

@@ -880,3 +880,20 @@ pre[class*="language-"].line-numbers {
     min-width: 580px;
   }
 }
+/* Keep future dates visible and clickable in the Reports calendar */
+.future-date {
+  color: #374151 !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+}
+
+.future-date button {
+  color: #374151 !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+}
+
+.future-date button:disabled {
+  opacity: 1 !important;
+  cursor: pointer !important;
+}

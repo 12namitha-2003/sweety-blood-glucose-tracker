@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
+import Chart from "react-apexcharts";
+import type { ApexOptions } from "apexcharts";
 import { getToken } from "../../../utils/auth";
 
 type ReportType = "daily" | "month-to-date" | "monthly";
@@ -16,6 +18,7 @@ type Reading = {
 type ReportData = {
   reportType: ReportType;
   date?: string;
+  month?: string;
   startDate?: string;
   endDate?: string;
   highest: number | null;
@@ -41,11 +44,44 @@ const getCurrentMonth = () => {
   return `${year}-${month}`;
 };
 
+// Month dropdown options
+const months = [
+  { value: "01", label: "January" },
+  { value: "02", label: "February" },
+  { value: "03", label: "March" },
+  { value: "04", label: "April" },
+  { value: "05", label: "May" },
+  { value: "06", label: "June" },
+  { value: "07", label: "July" },
+  { value: "08", label: "August" },
+  { value: "09", label: "September" },
+  { value: "10", label: "October" },
+  { value: "11", label: "November" },
+  { value: "12", label: "December" },
+];
+
+// Year dropdown options: 2000 to 10 years beyond current year
+const currentYear = new Date().getFullYear();
+
+const years = Array.from(
+  { length: currentYear + 10 - 2000 + 1 },
+  (_, index) => String(2000 + index)
+);
+
 const slotNames: Record<string, string> = {
   morning: "Morning",
   after_breakfast: "After Breakfast",
   after_lunch: "After Lunch",
   after_dinner: "After Dinner",
+};
+
+// Format PostgreSQL dates in Indian Standard Time
+const formatChartDate = (dateString: string) => {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+  }).format(new Date(dateString));
 };
 
 export default function ReportsPage() {
@@ -57,9 +93,11 @@ export default function ReportsPage() {
   const [reportData, setReportData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [dateError, setDateError] = useState("");
 
   const selectedDateString = formatDate(selectedDate);
 
+  // Fetch report whenever report type, date or month changes
   useEffect(() => {
     const controller = new AbortController();
 
@@ -68,6 +106,18 @@ export default function ReportsPage() {
         setLoading(true);
         setError("");
         setReportData(null);
+
+        // Do not fetch reports for future dates
+        if (
+          reportType !== "monthly" &&
+          selectedDateString > formatDate(new Date())
+        ) {
+          setDateError("Date cannot be in the future.");
+          setLoading(false);
+          return;
+        }
+
+        setDateError("");
 
         const token = getToken();
 
@@ -123,6 +173,7 @@ export default function ReportsPage() {
     monthly: "Monthly Report",
   };
 
+  // Report statistics
   const statistics = [
     {
       title: "Highest Reading",
@@ -146,8 +197,87 @@ export default function ReportsPage() {
     },
   ];
 
+  // Prepare monthly readings for the line chart
+  const monthlyReadings = reportData?.readings ?? [];
+
+  const chartCategories = monthlyReadings.map((reading) => {
+    const date = formatChartDate(reading.reading_date);
+    const slot = slotNames[reading.time_slot] || reading.time_slot;
+
+    return `${date} - ${slot}`;
+  });
+
+  const chartSeries = [
+    {
+      name: "Glucose Level",
+      data: monthlyReadings.map((reading) =>
+        Number(reading.glucose_value)
+      ),
+    },
+  ];
+
+  const chartOptions: ApexOptions = {
+    chart: {
+      type: "line",
+      height: 350,
+      toolbar: {
+        show: false,
+      },
+      zoom: {
+        enabled: false,
+      },
+      fontFamily: "inherit",
+    },
+    stroke: {
+      curve: "smooth",
+      width: 3,
+    },
+    markers: {
+      size: 5,
+      hover: {
+        size: 7,
+      },
+    },
+    dataLabels: {
+      enabled: false,
+    },
+    xaxis: {
+      categories: chartCategories,
+      labels: {
+        rotate: -45,
+        rotateAlways: chartCategories.length > 5,
+        style: {
+          colors: "#6B7280",
+          fontSize: "11px",
+        },
+      },
+      title: {
+        text: "Date and Time Slot",
+      },
+    },
+    yaxis: {
+      title: {
+        text: "Glucose (mg/dL)",
+      },
+      labels: {
+        style: {
+          colors: "#6B7280",
+        },
+      },
+    },
+    grid: {
+      borderColor: "#E5E7EB",
+    },
+    tooltip: {
+      y: {
+        formatter: (value) => `${value} mg/dL`,
+      },
+    },
+  };
+
   return (
     <div className="space-y-6">
+      {/* Page heading */}
       <div>
         <h1 className="text-2xl font-semibold text-gray-800 dark:text-white">
           Glucose Reports
@@ -159,7 +289,14 @@ export default function ReportsPage() {
 
       {/* Report filters */}
       <div className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div
+          className={`grid grid-cols-1 gap-5 ${
+            reportType === "monthly"
+              ? "sm:grid-cols-3"
+              : "sm:grid-cols-2"
+          }`}
+        >
+          {/* Report type */}
           <div>
             <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
               Report Type
@@ -170,6 +307,7 @@ export default function ReportsPage() {
               onChange={(e) => {
                 setReportType(e.target.value as ReportType);
                 setShowCalendar(false);
+                setDateError("");
               }}
               className="w-full rounded-lg border border-gray-300 px-4 py-3 dark:border-gray-700 dark:bg-gray-900"
             >
@@ -179,20 +317,53 @@ export default function ReportsPage() {
             </select>
           </div>
 
-          {/* Monthly month selector */}
+          {/* Monthly month and year dropdowns */}
           {reportType === "monthly" ? (
-            <div>
-              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                Select Month
-              </label>
+            <>
+              {/* Month dropdown */}
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Select Month
+                </label>
 
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-4 py-3 dark:border-gray-700 dark:bg-gray-900"
-              />
-            </div>
+                <select
+                  value={selectedMonth.split("-")[1]}
+                  onChange={(e) => {
+                    const year = selectedMonth.split("-")[0];
+                    setSelectedMonth(`${year}-${e.target.value}`);
+                  }}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                >
+                  {months.map((month) => (
+                    <option key={month.value} value={month.value}>
+                      {month.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Year dropdown */}
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Select Year
+                </label>
+
+                <select
+                  value={selectedMonth.split("-")[0]}
+                  onChange={(e) => {
+                    const month = selectedMonth.split("-")[1];
+                    setSelectedMonth(`${e.target.value}-${month}`);
+                  }}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                >
+                  {years.map((year) => (
+                    <option key={year} value={year}>
+                      {year}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
           ) : (
             /* Daily and Month-to-Date date selector */
             <div className="relative">
@@ -214,21 +385,44 @@ export default function ReportsPage() {
                     mode="single"
                     selected={selectedDate}
                     onSelect={(date) => {
-                      if (date) {
-                        setSelectedDate(date);
-                        setShowCalendar(false);
+                      if (!date) return;
+
+                      setSelectedDate(date);
+                      setShowCalendar(false);
+
+                      const today = formatDate(new Date());
+                      const selected = formatDate(date);
+
+                      if (selected > today) {
+                        setDateError("Date cannot be in the future.");
+                      } else {
+                        setDateError("");
                       }
+                    }}
+                    modifiers={{
+                      future: (date) =>
+                        formatDate(date) > formatDate(new Date()),
+                    }}
+                    modifiersClassNames={{
+                      future: "future-date",
                     }}
                     showOutsideDays
                   />
                 </div>
+              )}
+
+              {/* Future date validation */}
+              {dateError && (
+                <p className="mt-2 text-sm text-red-500">
+                  {dateError}
+                </p>
               )}
             </div>
           )}
         </div>
       </div>
 
-      {/* Report heading */}
+      {/* Report heading and statistics */}
       <div>
         <h2 className="mb-4 text-lg font-semibold text-gray-800 dark:text-white">
           {reportNames[reportType]}
@@ -246,7 +440,7 @@ export default function ReportsPage() {
           </p>
         )}
 
-        {/* Statistics */}
+        {/* Statistics cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {statistics.map((item) => (
             <div
@@ -266,6 +460,42 @@ export default function ReportsPage() {
           ))}
         </div>
       </div>
+
+      {/* Monthly glucose trend chart */}
+      {reportType === "monthly" && (
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+          <h2 className="mb-2 text-lg font-semibold text-gray-800 dark:text-white">
+            Monthly Glucose Trend
+          </h2>
+
+          <p className="mb-5 text-sm text-gray-500">
+            Track how your glucose levels change throughout the selected month.
+          </p>
+
+          {loading ? (
+            <p className="text-sm text-gray-500">
+              Loading chart...
+            </p>
+          ) : error ? (
+            <p className="text-sm text-red-500">
+              Unable to load chart.
+            </p>
+          ) : monthlyReadings.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              No readings available to display in the chart.
+            </p>
+          ) : (
+            <div className="w-full">
+              <Chart
+                options={chartOptions}
+                series={chartSeries}
+                type="line"
+                height={350}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Reading details */}
       <div className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
