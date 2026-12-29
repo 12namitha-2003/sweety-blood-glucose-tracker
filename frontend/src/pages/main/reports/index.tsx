@@ -1,10 +1,8 @@
-
 import { useEffect, useState } from "react";
 import { DayPicker } from "react-day-picker";
 import "react-day-picker/style.css";
 import Chart from "react-apexcharts";
 import type { ApexOptions } from "apexcharts";
-import { getToken } from "../../../utils/auth";
 
 type ReportType = "daily" | "month-to-date" | "monthly";
 
@@ -27,8 +25,7 @@ type ReportData = {
   totalReadings: number;
   readings?: Reading[];
 };
-
-const API_BASE_URL = "http://localhost:5000";
+const API_BASE_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
 
 const formatDate = (date: Date) => {
   const year = date.getFullYear();
@@ -102,66 +99,57 @@ export default function ReportsPage() {
     const controller = new AbortController();
 
     const fetchReport = async () => {
-      try {
-        setLoading(true);
-        setError("");
-        setReportData(null);
+  try {
+    setLoading(true);
+    setError("");
+    setReportData(null);
 
-        // Do not fetch reports for future dates
-        if (
-          reportType !== "monthly" &&
-          selectedDateString > formatDate(new Date())
-        ) {
-          setDateError("Date cannot be in the future.");
-          setLoading(false);
-          return;
-        }
+    if (!API_BASE_URL) {
+      throw new Error("Backend API URL is not configured.");
+    }
 
-        setDateError("");
+    // Prevent reports for future dates
+    if (
+      reportType !== "monthly" &&
+      selectedDateString > formatDate(new Date())
+    ) {
+      setDateError("Date cannot be in the future.");
+      return;
+    }
 
-        const token = getToken();
+    setDateError("");
 
-        if (!token) {
-          setError("Please log in to view your reports.");
-          return;
-        }
+    const endpoint =
+      reportType === "monthly"
+        ? `${API_BASE_URL}/api/reports/monthly?month=${selectedMonth}`
+        : `${API_BASE_URL}/api/reports/${reportType}?date=${selectedDateString}`;
 
-        const endpoint =
-          reportType === "monthly"
-            ? `${API_BASE_URL}/api/reports/monthly?month=${selectedMonth}`
-            : `${API_BASE_URL}/api/reports/${reportType}?date=${selectedDateString}`;
+    const response = await fetch(endpoint, {
+      method: "GET",
+      signal: controller.signal,
+    });
 
-        const response = await fetch(endpoint, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          signal: controller.signal,
-        });
+    const data = await response.json();
 
-        const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to fetch report.");
+    }
 
-        if (!response.ok) {
-          throw new Error(data.message || "Failed to fetch report.");
-        }
+    setReportData(data);
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      return;
+    }
 
-        setReportData(data);
-      } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
-          return;
-        }
-
-        setError(
-          err instanceof Error ? err.message : "Something went wrong."
-        );
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    };
-
+    setError(
+      err instanceof Error ? err.message : "Something went wrong."
+    );
+  } finally {
+    if (!controller.signal.aborted) {
+      setLoading(false);
+    }
+  }
+};
     fetchReport();
 
     return () => controller.abort();
