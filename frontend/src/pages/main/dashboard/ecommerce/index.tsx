@@ -1,8 +1,8 @@
+
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { getToken } from "@/utils/auth";
 
-const API_URL = "http://localhost:5000";
+const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
 const TIME_ZONE = "Asia/Kolkata";
 
 interface Reading {
@@ -23,7 +23,6 @@ interface DailyReport {
   readings: Reading[];
 }
 
-// Get today's date using Indian Standard Time
 function getISTDate(date: Date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIME_ZONE,
@@ -39,17 +38,14 @@ function getISTDate(date: Date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-// Get reading date in IST
 function getReadingDate(dateString: string) {
   return getISTDate(new Date(dateString));
 }
 
-// Get greeting based on IST
-
 function getISTGreeting() {
   const hour = Number(
     new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
+      timeZone: TIME_ZONE,
       hour: "2-digit",
       hourCycle: "h23",
     }).format(new Date())
@@ -63,8 +59,6 @@ function getISTGreeting() {
   return "Hello!";
 }
 
-
-// Format reading time in IST
 function formatTime(dateString?: string) {
   if (!dateString) return "--";
 
@@ -75,7 +69,6 @@ function formatTime(dateString?: string) {
   });
 }
 
-// Format reading date in IST
 function formatDate(dateString: string) {
   return new Date(dateString).toLocaleDateString("en-IN", {
     timeZone: TIME_ZONE,
@@ -84,7 +77,6 @@ function formatDate(dateString: string) {
   });
 }
 
-// Convert slot names into readable labels
 function formatSlot(slot: string) {
   const slots: Record<string, string> = {
     morning: "Morning (fasting)",
@@ -104,12 +96,10 @@ export default function SweetyDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Current date and greeting based on IST
-  const today = new Date();
-  const todayString = getISTDate(today);
+  const todayString = getISTDate();
   const greeting = getISTGreeting();
 
-  const formattedToday = today.toLocaleDateString("en-IN", {
+  const formattedToday = new Date().toLocaleDateString("en-IN", {
     timeZone: TIME_ZONE,
     weekday: "long",
     day: "numeric",
@@ -117,29 +107,27 @@ export default function SweetyDashboard() {
     year: "numeric",
   });
 
-  // Fetch dashboard data
+  // Fetch dashboard data without authentication
   useEffect(() => {
+    const controller = new AbortController();
+
     async function fetchDashboardData() {
       try {
         setLoading(true);
         setError("");
 
-        const token = getToken();
-
-        if (!token) {
-          throw new Error("Please log in to view your dashboard.");
+        if (!API_URL) {
+          throw new Error("Backend API URL is not configured.");
         }
-
-        const headers = {
-          Authorization: `Bearer ${token}`,
-        };
 
         const [reportResponse, readingsResponse] = await Promise.all([
           fetch(
             `${API_URL}/api/reports/daily?date=${todayString}`,
-            { headers }
+            { signal: controller.signal }
           ),
-          fetch(`${API_URL}/api/readings`, { headers }),
+          fetch(`${API_URL}/api/readings`, {
+            signal: controller.signal,
+          }),
         ]);
 
         const reportData = await reportResponse.json();
@@ -160,17 +148,25 @@ export default function SweetyDashboard() {
         setReport(reportData);
         setReadings(readingsData.readings || []);
       } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+
         setError(
           err instanceof Error
             ? err.message
             : "Something went wrong while loading the dashboard."
         );
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
 
     fetchDashboardData();
+
+    return () => controller.abort();
   }, [todayString]);
 
   // Today's readings
@@ -198,7 +194,7 @@ export default function SweetyDashboard() {
       .slice(0, 5);
   }, [readings]);
 
-  // Calculate daily averages for the last 7 days using IST
+  // Daily averages for the last seven days
   const chartData = useMemo(() => {
     const grouped: Record<string, number[]> = {};
 
@@ -241,12 +237,11 @@ export default function SweetyDashboard() {
     return days;
   }, [readings, todayString]);
 
-  // Calculate chart scale, Y-axis values and coordinates
+  // Chart scale and coordinates
   const chartMetrics = useMemo(() => {
     if (chartData.length === 0) return null;
 
     const values = chartData.map((item) => item.average);
-
     const rawMin = Math.min(...values);
     const rawMax = Math.max(...values);
 
@@ -279,10 +274,7 @@ export default function SweetyDashboard() {
       return max - (index * range) / 4;
     });
 
-    return {
-      points,
-      ticks,
-    };
+    return { points, ticks };
   }, [chartData]);
 
   // Statistics cards
@@ -335,7 +327,7 @@ export default function SweetyDashboard() {
         </div>
       </div>
 
-      {/* Error message */}
+      {/* API error */}
       {error && (
         <div className="rounded-lg bg-red-50 p-4 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-400">
           {error}
@@ -495,7 +487,6 @@ export default function SweetyDashboard() {
               role="img"
               aria-label="Daily average glucose trend chart with dates and glucose values"
             >
-              {/* Y-axis grid lines and values */}
               {chartMetrics.ticks.map((tick, index) => {
                 const y = 40 + index * 45;
 
@@ -524,7 +515,6 @@ export default function SweetyDashboard() {
                 );
               })}
 
-              {/* Y-axis title */}
               <text
                 x="15"
                 y="130"
@@ -536,7 +526,6 @@ export default function SweetyDashboard() {
                 Glucose (mg/dL)
               </text>
 
-              {/* X-axis */}
               <line
                 x1="70"
                 y1="220"
@@ -546,7 +535,6 @@ export default function SweetyDashboard() {
                 strokeOpacity="0.3"
               />
 
-              {/* Connecting line */}
               {chartMetrics.points.length > 1 && (
                 <polyline
                   points={chartMetrics.points
@@ -560,7 +548,6 @@ export default function SweetyDashboard() {
                 />
               )}
 
-              {/* Data points, glucose values and dates */}
               {chartMetrics.points.map((point) => (
                 <g key={point.date}>
                   <circle
@@ -572,7 +559,6 @@ export default function SweetyDashboard() {
                     strokeWidth="2"
                   />
 
-                  {/* Value above the point */}
                   <text
                     x={point.x}
                     y={point.y - 13}
@@ -584,7 +570,6 @@ export default function SweetyDashboard() {
                     {point.average}
                   </text>
 
-                  {/* Date below the point */}
                   <text
                     x={point.x}
                     y="242"
@@ -597,7 +582,6 @@ export default function SweetyDashboard() {
                 </g>
               ))}
 
-              {/* X-axis title */}
               <text
                 x="355"
                 y="275"
