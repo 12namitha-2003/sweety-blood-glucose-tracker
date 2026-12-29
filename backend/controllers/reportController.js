@@ -68,8 +68,7 @@ const getDailyReport = async (req, res) => {
             });
         }
 
-        const userId = req.user.id;
-
+        const userId = process.env.DEMO_USER_ID;
         const stats = await getReportData(userId, date, date);
 
         const readingsResult = await pool.query(
@@ -161,10 +160,29 @@ const getMonthlyReport = async (req, res) => {
         const endDate =
             `${year}-${String(monthNumber).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
 
+        const userId = process.env.DEMO_USER_ID;
+
         const stats = await getReportData(
-            req.user.id,
+            userId,
             startDate,
             endDate
+        );
+
+        // Fetch individual readings for the monthly trend chart
+        const readingsResult = await pool.query(
+            `SELECT id, reading_date, time_slot, glucose_value
+             FROM readings
+             WHERE user_id = $1
+             AND reading_date >= $2
+             AND reading_date <= $3
+             ORDER BY reading_date ASC,
+                CASE time_slot
+                    WHEN 'morning' THEN 1
+                    WHEN 'after_breakfast' THEN 2
+                    WHEN 'after_lunch' THEN 3
+                    WHEN 'after_dinner' THEN 4
+                END`,
+            [userId, startDate, endDate]
         );
 
         res.json({
@@ -172,7 +190,8 @@ const getMonthlyReport = async (req, res) => {
             month,
             startDate,
             endDate,
-            ...stats
+            ...stats,
+            readings: readingsResult.rows
         });
 
     } catch (error) {

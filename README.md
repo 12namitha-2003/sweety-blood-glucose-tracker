@@ -278,3 +278,4 @@ Do not commit the actual `.env` file or expose database passwords and JWT secret
 ## Repository
 
 GitHub: https://github.com/12namitha-2003/sweety-blood-glucose-tracker
+VITE_API_URL=https://sweetybackend-mioaoujib-namitha10.vercel.app

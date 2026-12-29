@@ -2,8 +2,6 @@
 const express = require("express");
 const router = express.Router();
 
-const authenticateToken = require("../middleware/authMiddleware");
-
 const {
     createReading,
     getReadings,
@@ -11,9 +9,7 @@ const {
     deleteReading
 } = require("../controllers/readingController");
 
-// All reading routes require login
-router.use(authenticateToken);
-
+// Public reading routes
 router.post("/", createReading);
 router.get("/", getReadings);
 router.put("/:id", updateReading);
