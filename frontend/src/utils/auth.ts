@@ -1,5 +1,5 @@
 
-const API_URL = "http://localhost:5000";
+const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
 
 export interface User {
   id: number;
@@ -37,13 +37,14 @@ export const apiRequest = async (
   endpoint: string,
   options: RequestInit = {}
 ) => {
-  const token = getToken();
+  if (!API_URL) {
+    throw new Error("Backend API URL is not configured.");
+  }
 
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   });
