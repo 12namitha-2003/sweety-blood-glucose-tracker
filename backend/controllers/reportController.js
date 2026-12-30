@@ -142,14 +142,14 @@ const getMonthToDateReport = async (req, res) => {
             ...stats
         });
 
-    }  catch (error) {
-    console.error("Month-to-date report error:", error);
+    } catch (error) {
+        console.error("Month-to-date report error:", error);
 
-    return res.status(500).json({
-        message: "Failed to generate month-to-date report.",
-        error: error.message
-    });
-}
+        return res.status(500).json({
+            message: "Failed to generate month-to-date report."
+        });
+    }
+};
 
 // 3. Monthly Report
 const getMonthlyReport = async (req, res) => {
