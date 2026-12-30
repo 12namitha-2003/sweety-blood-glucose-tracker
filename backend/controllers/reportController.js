@@ -1,6 +1,21 @@
 
 const pool = require("../config/db");
 
+// Shared demo user
+const DEMO_USER_ID = Number(process.env.DEMO_USER_ID);
+
+// Validate demo user
+const getDemoUserId = () => {
+    if (
+        !Number.isInteger(DEMO_USER_ID) ||
+        DEMO_USER_ID <= 0
+    ) {
+        throw new Error("Invalid DEMO_USER_ID. Check backend environment variables.");
+    }
+
+    return DEMO_USER_ID;
+};
+
 // Validate YYYY-MM-DD dates
 const isValidDate = (dateString) => {
     if (
@@ -22,17 +37,13 @@ const isValidDate = (dateString) => {
 
 // Validate YYYY-MM month
 const isValidMonth = (monthString) => {
-    if (
-        typeof monthString !== "string" ||
-        !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthString)
-    ) {
-        return false;
-    }
-
-    return true;
+    return (
+        typeof monthString === "string" &&
+        /^\d{4}-(0[1-9]|1[0-2])$/.test(monthString)
+    );
 };
 
-// Calculate statistics for a user's readings within a date range
+// Calculate statistics
 const getReportData = async (userId, startDate, endDate) => {
     const result = await pool.query(
         `SELECT
@@ -60,6 +71,7 @@ const getReportData = async (userId, startDate, endDate) => {
 // 1. Daily Report
 const getDailyReport = async (req, res) => {
     try {
+        const userId = getDemoUserId();
         const { date } = req.query;
 
         if (!isValidDate(date)) {
@@ -68,7 +80,6 @@ const getDailyReport = async (req, res) => {
             });
         }
 
-        const userId = process.env.DEMO_USER_ID;
         const stats = await getReportData(userId, date, date);
 
         const readingsResult = await pool.query(
@@ -85,7 +96,7 @@ const getDailyReport = async (req, res) => {
             [userId, date]
         );
 
-        res.json({
+        return res.json({
             reportType: "daily",
             date,
             ...stats,
@@ -94,7 +105,8 @@ const getDailyReport = async (req, res) => {
 
     } catch (error) {
         console.error("Daily report error:", error);
-        res.status(500).json({
+
+        return res.status(500).json({
             message: "Failed to generate daily report."
         });
     }
@@ -103,6 +115,7 @@ const getDailyReport = async (req, res) => {
 // 2. Month-to-Date Report
 const getMonthToDateReport = async (req, res) => {
     try {
+        const userId = getDemoUserId();
         const { date } = req.query;
 
         if (!isValidDate(date)) {
@@ -117,29 +130,31 @@ const getMonthToDateReport = async (req, res) => {
             `${year}-${String(month).padStart(2, "0")}-01`;
 
         const stats = await getReportData(
-            req.user.id,
+            userId,
             startDate,
             date
         );
 
-        res.json({
+        return res.json({
             reportType: "month-to-date",
             startDate,
             endDate: date,
             ...stats
         });
 
-    } catch (error) {
-        console.error("Month-to-date report error:", error);
-        res.status(500).json({
-            message: "Failed to generate month-to-date report."
-        });
-    }
-};
+    }  catch (error) {
+    console.error("Month-to-date report error:", error);
 
-// 3. Monthly Report - Selected Month
+    return res.status(500).json({
+        message: "Failed to generate month-to-date report.",
+        error: error.message
+    });
+}
+
+// 3. Monthly Report
 const getMonthlyReport = async (req, res) => {
     try {
+        const userId = getDemoUserId();
         const { month } = req.query;
 
         if (!isValidMonth(month)) {
@@ -153,14 +168,12 @@ const getMonthlyReport = async (req, res) => {
         const startDate =
             `${year}-${String(monthNumber).padStart(2, "0")}-01`;
 
-        // Calculate the last day of the selected month
-        const lastDay = new Date(Date.UTC(year, monthNumber, 0))
-            .getUTCDate();
+        const lastDay = new Date(
+            Date.UTC(year, monthNumber, 0)
+        ).getUTCDate();
 
         const endDate =
             `${year}-${String(monthNumber).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
-
-        const userId = process.env.DEMO_USER_ID;
 
         const stats = await getReportData(
             userId,
@@ -168,7 +181,6 @@ const getMonthlyReport = async (req, res) => {
             endDate
         );
 
-        // Fetch individual readings for the monthly trend chart
         const readingsResult = await pool.query(
             `SELECT id, reading_date, time_slot, glucose_value
              FROM readings
@@ -185,7 +197,7 @@ const getMonthlyReport = async (req, res) => {
             [userId, startDate, endDate]
         );
 
-        res.json({
+        return res.json({
             reportType: "monthly",
             month,
             startDate,
@@ -196,7 +208,8 @@ const getMonthlyReport = async (req, res) => {
 
     } catch (error) {
         console.error("Monthly report error:", error);
-        res.status(500).json({
+
+        return res.status(500).json({
             message: "Failed to generate monthly report."
         });
     }
